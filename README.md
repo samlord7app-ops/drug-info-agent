@@ -8,7 +8,16 @@
 > * 🏥 **專業入口網站**：https://drug-info-agent.onrender.com
 > * 👥 **民眾入口網站**：https://drug-info-agent.onrender.com/patient
 
-> **全本地運行 · 零付費 API 依賴 · 整合衛福部食藥署 (TFDA) 72,000+ 筆藥證資料庫 · 雙軌臨床智慧衛教問答**
+> **優先串接 LLM (Gemini / OpenAI) 嚴格仿單 RAG 生成 · Token 用完自動切換規則引擎備援 · 整合衛福部食藥署 (TFDA) 72,000+ 筆藥證資料庫**
+
+---
+
+## 🤖 LLM 模型串接與自動備援機制 (LLM RAG + Rule Engine Fallback)
+13 類臨床用藥問答引擎採用「**LLM 優先 ＋ 規則引擎無縫備援**」雙層架構，每次回覆皆明確標註生成來源：
+* **優先使用 LLM（嚴格防幻覺 RAG）**：設定 `GEMINI_API_KEY`（預設 `gemini-2.5-flash`，可選備援 `OPENAI_API_KEY`）後，系統會將衛福部 TFDA 最新官方核定仿單原文送交 LLM 深度閱讀，並強制遵守剛性規則「**絕不回答仿單沒有寫的內容，無記載則明言官方仿單目前無相關資料**」，同時產出民眾白話版與醫護專業版。
+* **自動備援降級**：若未設定 API Key、**Token / 配額已用完（HTTP 429）**、連線逾時或 API 異常，系統會立即自動切換回舊有規則引擎（`clinical_qa_engine.py`），確保服務永不中斷。
+* **來源透明註記**：無論在網頁介面、JSON API 欄位（`generation_source`、`generation_badge`、`llm_model`、`fallback_reason`）或回覆內文最上方，皆清楚標註為 `🤖 LLM 大型語言模型生成` 或 `⚙️ 規則引擎生成（備援模式與原因）`。
+* **Render 雲端設定方式**：至 Render Dashboard → `Environment` 新增環境變數 `GEMINI_API_KEY` 即可立即生效。
 
 ---
 

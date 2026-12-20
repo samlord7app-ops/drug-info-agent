@@ -1518,25 +1518,60 @@ def generate_patient_answer(matched_intent: str, drug_info: dict, q_id=None, pro
 
 def smart_clinical_qa_dual(question: str, drug_info: dict, q_id=None) -> dict:
     """
-    雙軌臨床智慧問答引擎：
-    1. patient_answer: 精簡版回答（給一般病人看得懂的白話指引）
-    2. professional_answer: 專業版回答（詳細說明回答的參考來源與仿單章節條文）
+    雙軌臨床智慧問答引擎（優先串接 LLM RAG，配額用完或無 API Key 時自動切換規則引擎備援）：
+    1. patient_answer: 精簡版回答（給一般病人看得懂的白話指引，附生成來源註記）
+    2. professional_answer: 專業版回答（詳細說明回答的參考來源與仿單章節條文，附生成來源註記）
     3. disclaimer: 臨床使用與法規免責聲明
     4. full_answer: 專業版包覆免責聲明之完整字串 (相容舊版呼叫與自動化測試)
+    5. generation_source / generation_engine / generation_badge / llm_model / fallback_reason: 明確標註 LLM 或規則引擎生成
     """
-    matched_intent = resolve_clinical_intent(question, q_id=q_id)
-    pro_ans = _smart_clinical_qa_core(question, drug_info, q_id=q_id)
+    from llm_qa_engine import (
+        generate_llm_clinical_qa_dual,
+        build_source_metadata,
+        prepend_source_banner,
+    )
 
+    matched_intent = resolve_clinical_intent(question, q_id=q_id)
+
+    # 若問題超出 13 題授權範圍，不消耗 LLM Token，直接由規則引擎回覆標準說明
     if not matched_intent:
-        patient_ans = pro_ans
+        pro_ans = _smart_clinical_qa_core(question, drug_info, q_id=q_id)
+        meta = build_source_metadata("rule_engine", fallback_reason="非 13 類標準問題範圍")
+        patient_ans = prepend_source_banner(pro_ans, meta)
+        pro_ans_marked = prepend_source_banner(pro_ans, meta)
+        return {
+            "patient_answer": patient_ans,
+            "professional_answer": pro_ans_marked,
+            "disclaimer": CLINICAL_DISCLAIMER,
+            "full_answer": wrap_with_disclaimer(pro_ans_marked),
+            **meta,
+        }
+
+    # 1. 優先嘗試 LLM (RAG 嚴格仿單依據生成)
+    resolved_qid = q_id
+    if resolved_qid is None:
+        for k_qid, qcfg in AUTHORIZED_QUESTIONS.items():
+            if qcfg.get("intent") == matched_intent:
+                resolved_qid = k_qid
+                break
+
+    llm_pair, meta = generate_llm_clinical_qa_dual(question, drug_info, q_id=resolved_qid)
+    if llm_pair:
+        patient_ans = prepend_source_banner(llm_pair["patient_answer"], meta)
+        pro_ans = prepend_source_banner(llm_pair["professional_answer"], meta)
     else:
-        patient_ans = generate_patient_answer(matched_intent, drug_info, q_id=q_id, pro_answer=pro_ans)
+        # 2. 自動降級至原有規則引擎備援（無 API Key / Token 配額用完 / 連線異常）
+        pro_raw = _smart_clinical_qa_core(question, drug_info, q_id=resolved_qid)
+        patient_raw = generate_patient_answer(matched_intent, drug_info, q_id=resolved_qid, pro_answer=pro_raw)
+        patient_ans = prepend_source_banner(patient_raw, meta)
+        pro_ans = prepend_source_banner(pro_raw, meta)
 
     return {
         "patient_answer": patient_ans,
         "professional_answer": pro_ans,
         "disclaimer": CLINICAL_DISCLAIMER,
-        "full_answer": wrap_with_disclaimer(pro_ans)
+        "full_answer": wrap_with_disclaimer(pro_ans),
+        **meta,
     }
 
 

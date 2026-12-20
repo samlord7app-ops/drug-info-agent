@@ -11,6 +11,12 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, request, jsonify, send_file, render_template, redirect
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 import io
 from PIL import Image as PILImage
 import pymupdf
@@ -1689,6 +1695,17 @@ def answer_patient_drug_question(drug_name: str, category_or_question) -> dict:
         # 一般病患白話易懂版問題回覆
         "patient_answer": patient_answer,
         "answer": patient_answer,
+        "professional_answer": qa_res.get("professional_answer", ""),
+        "disclaimer": qa_res.get("disclaimer", ""),
+
+        # 生成引擎來源標記（LLM 生成 vs 規則引擎備援）
+        "generation_source": qa_res.get("generation_source", "rule_engine"),
+        "generation_engine": qa_res.get("generation_engine", "規則引擎（備援模式）"),
+        "generation_badge": qa_res.get("generation_badge", "⚙️ 規則引擎生成"),
+        "llm_model": qa_res.get("llm_model"),
+        "llm_provider": qa_res.get("llm_provider"),
+        "fallback_reason": qa_res.get("fallback_reason", ""),
+        "from_cache": qa_res.get("from_cache", False),
 
         # 基本資訊
         "drug_name": drug_info.get('cname') or drug_name,
@@ -3060,14 +3077,20 @@ def api_health():
         return api_drug_insert()
     from firestore_logger import is_firestore_enabled, COLLECTION_NAME
     fs_enabled = is_firestore_enabled()
+    try:
+        from llm_qa_engine import get_llm_status_summary
+        llm_status = get_llm_status_summary()
+    except Exception:
+        llm_status = {"llm_configured": False}
     return jsonify({
         "status": "ok",
         "service": "drug-info-agent",
         "message": "衛福部藥品仿單極速智慧查詢 API 正常運作中",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "cors": "enabled",
         "firestore_logging": "connected" if fs_enabled else "standby",
         "firestore_collection": COLLECTION_NAME,
+        "llm_qa": llm_status,
         "endpoints": [
             {"path": "/api/drug_insert", "methods": ["GET", "POST"], "description": "仿單結構化查詢與病患臨床問答"},
             {"path": "/api/candidates", "methods": ["GET", "POST"], "description": "藥品候選規格檢索"},
@@ -3525,7 +3548,14 @@ def api_ask():
             "patient_answer": qa_res.get("patient_answer", ""),
             "professional_answer": qa_res.get("professional_answer", ""),
             "disclaimer": qa_res.get("disclaimer", ""),
-            "answer": qa_res.get("patient_answer", "")
+            "answer": qa_res.get("patient_answer", ""),
+            "generation_source": qa_res.get("generation_source", "rule_engine"),
+            "generation_engine": qa_res.get("generation_engine", "規則引擎（備援模式）"),
+            "generation_badge": qa_res.get("generation_badge", "⚙️ 規則引擎生成"),
+            "llm_model": qa_res.get("llm_model"),
+            "llm_provider": qa_res.get("llm_provider"),
+            "fallback_reason": qa_res.get("fallback_reason", ""),
+            "from_cache": qa_res.get("from_cache", False)
         }
         try:
             from firestore_logger import log_query_to_firestore

@@ -261,6 +261,12 @@
         <div id="hintText">提示：若 AI 尚未能獲取 PDF 連結，請點擊上方按鈕前往「藥品仿單查詢平台」查閱官方仿單。</div>
       </div>
 
+      <!-- 生成引擎來源註記列（LLM 生成 vs 規則引擎備援） -->
+      <div id="engineSourceBanner" class="hidden p-3 rounded-xl text-xs sm:text-sm font-medium flex flex-wrap items-center justify-between gap-2">
+        <span id="engineSourceText"></span>
+        <span id="engineSourceSub" class="text-[11px] opacity-85"></span>
+      </div>
+
       <!-- 諮詢問題解答 Markdown 渲染呈現區 -->
       <div id="answerContent" class="markdown-body p-2 text-slate-800 leading-relaxed text-sm sm:text-base">
         <!-- Markdown HTML 動態注入處 -->
@@ -605,11 +611,17 @@
         }
 
         // 連線與解析成功
+        const isLlm = data.generation_source === 'llm';
+        const engineLogLine = isLlm
+          ? `<div class="text-indigo-300 font-semibold">🤖 [生成引擎] LLM 大型語言模型（${data.llm_model || 'AI'}${data.from_cache ? '・快取' : ''}）嚴格依據官方仿單生成</div>`
+          : `<div class="text-amber-300 font-semibold">⚙️ [生成引擎] 規則引擎（備援模式）｜原因：${data.fallback_reason || '未設定 API Key 或配額用完'}</div>`;
+
         logLines.innerHTML = `
           <div class="text-sky-400">🚀 [啟動] 專屬 AI 代理人已就緒</div>
           <div class="text-teal-300">📄 [藥品] ${data.cname || displayDrugName} (${data.license_id || queryParam})</div>
           <div class="text-amber-300">🔍 [問題] ${categoryText}</div>
           <div class="text-emerald-400">📄 [成功] 已深度研讀食藥署最新核定仿單！</div>
+          ${engineLogLine}
           <div class="text-emerald-300 font-semibold">✨ [完成] 分析完畢，請查閱下方報告與連結。</div>
         `;
 
@@ -634,12 +646,31 @@
       const rawAnswer = data.patient_answer || data.answer || '未能取得衛教回覆內容。';
       currentRawAnswer = rawAnswer;
 
-      // 1. Markdown 渲染至解答內容區
+      // 0. 顯示生成來源徽章（LLM 生成 vs 規則引擎備援）
+      const engineBanner = document.getElementById('engineSourceBanner');
+      const engineText = document.getElementById('engineSourceText');
+      const engineSub = document.getElementById('engineSourceSub');
+      if (engineBanner && engineText && engineSub) {
+        const isLlm = data.generation_source === 'llm';
+        engineBanner.classList.remove('hidden');
+        if (isLlm) {
+          engineBanner.className = "p-3 bg-indigo-50 border border-indigo-200 text-indigo-800 rounded-xl text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2";
+          engineText.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles text-indigo-600 mr-1.5"></i>${data.generation_badge || '🤖 LLM 大型語言模型生成'}`;
+          engineSub.innerText = '嚴格依據衛福部官方核定仿單原文生成';
+        } else {
+          engineBanner.className = "p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2";
+          engineText.innerHTML = `<i class="fa-solid fa-gears text-amber-600 mr-1.5"></i>⚙️ 規則引擎生成（備援模式）`;
+          engineSub.innerText = data.fallback_reason ? `備援原因：${data.fallback_reason}` : '依據官方仿單條文規則檢索';
+        }
+      }
+
+      // 1. Markdown 渲染至解答內容區（頁面已顯示上方專屬徽章，保留或清理重複來源引文）
+      const displayAnswer = rawAnswer.replace(/^>\s*[🤖⚙️]\s*\*\*【生成來源：[^\n]+\n*/u, '').trim() || rawAnswer;
       const answerContent = document.getElementById('answerContent');
       if (typeof marked !== 'undefined') {
-        answerContent.innerHTML = marked.parse(rawAnswer);
+        answerContent.innerHTML = marked.parse(displayAnswer);
       } else {
-        answerContent.innerText = rawAnswer;
+        answerContent.innerText = displayAnswer;
       }
 
       // 2. 仿單 PDF 連結與電子仿單連結
@@ -697,8 +728,9 @@
 
       window.speechSynthesis.cancel();
 
-      // 去除 Markdown 標籤及 Emoji
+      // 去除開頭生成來源標記列、Markdown 標籤及 Emoji
       const cleanText = currentRawAnswer
+        .replace(/^>\s*[🤖⚙️]\s*\*\*【生成來源：[^\n]+\n*/u, '')
         .replace(/###/g, '')
         .replace(/[*_`>#-]/g, '')
         .replace(/[\u{1F300}-\u{1F6FF}]/gu, '')

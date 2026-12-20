@@ -1245,6 +1245,19 @@
                 const proMd = res.professional_answer || '';
                 const disclaimerText = res.disclaimer || '本系統回覆內容係依據衛生福利部食品藥物管理署 (TFDA) 官方核定之藥品仿單條文進行智慧臨床分析，僅供病患衛教諮詢與醫事人員臨床輔助參考，不能取代合格專科醫師、藥師之專業臨床診斷、處方調劑或個別化醫療處置。病患具體用藥事宜、劑量微調或停藥決策，請務必遵循主治醫師處方指示與專科藥師之用藥指導。';
 
+                const isLlm = res.generation_source === 'llm';
+                const engineBadgeText = res.generation_badge || (isLlm ? `🤖 LLM 生成｜${res.llm_model || 'AI'}` : '⚙️ 規則引擎生成（備援模式）');
+                const engineTooltip = isLlm
+                    ? `由 ${res.llm_model || 'LLM'} 模型依據官方仿單原文即時生成`
+                    : `備援切換原因：${res.fallback_reason || '未設定 API Key 或 Token 用完'}`;
+                const engineBadgeHtml = isLlm
+                    ? `<span title="${escapeHtml(engineTooltip)}" class="text-[11px] px-2.5 py-1 rounded-full bg-indigo-950/90 text-indigo-200 border border-indigo-500/70 font-semibold flex items-center gap-1.5 shadow-sm">
+                            <i class="fa-solid fa-wand-magic-sparkles text-xs text-indigo-300"></i> ${escapeHtml(engineBadgeText)}
+                       </span>`
+                    : `<span title="${escapeHtml(engineTooltip)}" class="text-[11px] px-2.5 py-1 rounded-full bg-amber-950/80 text-amber-200 border border-amber-600/70 font-semibold flex items-center gap-1.5 shadow-sm">
+                            <i class="fa-solid fa-gears text-xs text-amber-300"></i> ${escapeHtml(engineBadgeText)}
+                       </span>`;
+
                 const patientHtml = formatMarkdownToHtml(patientMd, false);
                 const proHtml = proMd ? formatMarkdownToHtml(proMd, false) : '';
 
@@ -1287,15 +1300,18 @@
                 }
 
                 qaAnswerBox.innerHTML = `
-                    <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
                         <div class="flex items-center gap-2">
                             <span class="w-6 h-6 rounded-md bg-cyan-950 text-cyan-300 border border-cyan-800 flex items-center justify-center text-xs font-bold font-mono">${String(qId).padStart(2, '0')}</span>
                             <span class="text-xs font-semibold text-cyan-300">臨床諮詢核心問題：</span>
                             <span class="text-sm font-bold text-white">${escapeHtml(title)}</span>
                         </div>
-                        <span class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/60 font-medium flex items-center gap-1.5">
-                            <i class="fa-solid fa-user-check text-xs"></i> 一般病患白話易懂版
-                        </span>
+                        <div class="flex flex-wrap items-center gap-2">
+                            ${engineBadgeHtml}
+                            <span class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/60 font-medium flex items-center gap-1.5">
+                                <i class="fa-solid fa-user-check text-xs"></i> 一般病患白話易懂版
+                            </span>
+                        </div>
                     </div>
 
                     <!-- 精簡版回答（一般病人看得懂的） -->
